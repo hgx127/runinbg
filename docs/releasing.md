@@ -41,8 +41,16 @@ git push origin dev
 工作流拒绝已有 Release，包括已有草稿，不会自动覆盖资产；同 tag 工作流串行。
 编译、测试、上传或公开草稿失败均为失败状态。未公开草稿不应提供给用户：
 先检查 Actions 日志与草稿资产；若草稿确由这次失败产生且可以安全丢弃，
-维护者手动删除该草稿后，在 Actions 中重跑发布 job。不要删除已经公开的
-Release 或覆盖已分发资产：修复后发布新版本，避免破坏已记录的 SHA256。
+维护者手动删除该草稿后，在 Actions 中重跑发布 job。若标签上的工作流有缺陷，
+先通过 PR 修复 `main` 上的工作流，再从 `main` 手动触发该工作流并指定原标签：
+
+```powershell
+gh workflow run release.yml --ref main -f tag=v0.1.0
+```
+
+手动运行会检出原标签，重新执行 CI，并验证该提交在 `main` 的历史中；不会移动标签。
+工作流仍拒绝已有 Release。不要删除已经公开的 Release 或覆盖已分发资产：
+修复后发布新版本，避免破坏已记录的 SHA256。
 本地检查（GoReleaser 版本与工作流一致）：
 
 ```powershell
