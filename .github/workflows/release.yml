@@ -9,11 +9,17 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag on main to retry
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +31,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
@@ -50,10 +57,15 @@ jobs:
           args: release --snapshot --clean
       - name: Verify snapshot assets
         shell: pwsh
-        run: ./scripts/check-release-assets.ps1 -AssetsDirectory ./dist -ExpectedCommit $env:GITHUB_SHA
+        run: |
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to determine the source commit.' }
+          ./scripts/check-release-assets.ps1 -AssetsDirectory ./dist -ExpectedCommit $commit
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && startsWith(inputs.tag, 'v'))
     needs: ci
     runs-on: windows-latest
     permissions:
@@ -62,6 +74,7 @@ jobs:
       - name: Check out tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Go
@@ -80,7 +93,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -90,6 +103,8 @@ jobs:
           if ($response -notmatch '(?m)^HTTP/\S+ 404\b') {
             Write-Error "Could not check the existing release: $response"
           }
+          # A handled 404 leaves gh's nonzero exit code for the runner to propagate.
+          $global:LASTEXITCODE = 0
       - name: Build and upload draft release
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -101,18 +116,20 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
           New-Item -ItemType Directory -Path $assets | Out-Null
           gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir $assets
           if ($LASTEXITCODE -ne 0) { throw 'Failed to download draft assets.' }
-          ./scripts/check-release-assets.ps1 -AssetsDirectory $assets -ExpectedVersion ($env:TAG.Substring(1)) -ExpectedCommit $env:GITHUB_SHA
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to determine the source commit.' }
+          ./scripts/check-release-assets.ps1 -AssetsDirectory $assets -ExpectedVersion ($env:TAG.Substring(1)) -ExpectedCommit $commit
       - name: Publish completed draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release edit $env:TAG --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the draft release.' }
