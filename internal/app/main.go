@@ -35,6 +35,7 @@ Usage:
   runinbg stop <job-id> [--timeout 10s]
   runinbg restart <job-id> [--timeout 10s] [--conf]
   runinbg delete <job-id>
+  runinbg version
 
 Start options:
   --cwd PATH          target working directory (default: current directory)
@@ -48,6 +49,12 @@ argument is passed to it unchanged. Shell operators are not evaluated.`
 const startupObservation = 2 * time.Second
 
 var errStartupTimeout = errors.New("timed out waiting for supervisor readiness")
+
+var (
+	version   = "dev"
+	commit    = "unknown"
+	buildDate = "unknown"
+)
 
 func Main(args []string) int {
 	if len(args) == 0 {
@@ -73,6 +80,13 @@ func Main(args []string) int {
 		err = runDelete(args[1:])
 	case "logs":
 		err = runLogs(args[1:])
+	case "version":
+		if len(args) != 1 {
+			fmt.Fprintln(os.Stderr, "runinbg: version takes no arguments")
+			return 2
+		}
+		fmt.Fprintf(os.Stdout, "runinbg %s\ncommit: %s\nbuild date: %s\n", version, commit, buildDate)
+		return 0
 	case "help", "-h", "--help":
 		fmt.Fprintln(os.Stdout, usage)
 		return 0

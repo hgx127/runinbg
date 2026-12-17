@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - dev
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Download modules
+        run: go mod download
+      - name: Test
+        run: go test -p=1 ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Check GoReleaser configuration
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: check
+      - name: Build snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+      - name: Verify snapshot assets
+        shell: pwsh
+        run: ./scripts/check-release-assets.ps1 -AssetsDirectory ./dist -ExpectedCommit $env:GITHUB_SHA
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: ci
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Require a commit on main
+        shell: pwsh
+        run: |
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch main.' }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Release tag must point to a commit on main.' }
+      - name: Refuse existing release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $response = & gh api -i "repos/$env:REPOSITORY/releases/tags/$env:TAG" 2>&1 | Out-String
+          $result = $LASTEXITCODE
+          if ($result -eq 0) { throw "Release $env:TAG already exists; refusing to overwrite it." }
+          if ($response -notmatch '(?m)^HTTP/\S+ 404\b') {
+            Write-Error "Could not check the existing release: $response"
+          }
+      - name: Build and upload draft release
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Verify uploaded draft assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir $assets
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download draft assets.' }
+          ./scripts/check-release-assets.ps1 -AssetsDirectory $assets -ExpectedVersion ($env:TAG.Substring(1)) -ExpectedCommit $env:GITHUB_SHA
+      - name: Publish completed draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release edit $env:TAG --draft=false
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the draft release.' }
+
+  winget-manifests:
+    needs: release
+    if: >-
+      false
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download published release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\release-assets" | Out-Null
+          gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir "$env:RUNNER_TEMP\release-assets"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download published release assets.' }
+      - name: Generate and validate manifests
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          PACKAGE_IDENTIFIER: mksense.runinbg
+          PUBLISHER: mksense
+          LICENSE: MIT
+        run: |
+          ./scripts/new-winget-manifests.ps1 -Tag $env:TAG -PackageIdentifier $env:PACKAGE_IDENTIFIER -Publisher $env:PUBLISHER -License $env:LICENSE -AssetsDirectory "$env:RUNNER_TEMP\release-assets" -OutputDirectory "$env:RUNNER_TEMP\winget"
+          winget validate --manifest "$env:RUNNER_TEMP\winget"
+          if ($LASTEXITCODE -ne 0) { throw 'WinGet manifest validation failed.' }
+      - name: Upload manifests for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifests-${{ github.ref_name }}
+          path: ${{ runner.temp }}\winget\
+          if-no-files-found: error

@@ -16,6 +16,20 @@ import (
 	"runinbg/internal/windowsapi"
 )
 
+func TestVersionCommand(t *testing.T) {
+	_, cli, _ := testBinaries(t)
+	output := runCLI(t, cli, t.TempDir(), "version")
+	for _, want := range []string{"runinbg dev", "commit: unknown", "build date: unknown"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("version output %q missing %q", output, want)
+		}
+	}
+	cmd := exec.Command(cli, "version", "extra")
+	if err := cmd.Run(); err == nil {
+		t.Fatal("version accepted an unexpected argument")
+	}
+}
+
 func TestDetachedStartArgumentsAndStop(t *testing.T) {
 	requireBreakawayHost(t)
 	root, cli, helper := testBinaries(t)

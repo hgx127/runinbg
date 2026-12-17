@@ -1,8 +1,12 @@
 # runinbg
 
+[English](README.en.md) | 简体中文
+
 `runinbg.exe` 让命令行程序脱离当前终端独立运行，并提供统一的后台进程管理，支持 CMD、PowerShell、PowerShell 7 和 Git Bash 等终端。
 
 它将每次启动的后台程序作为一个 Job（作业）进行管理。每个作业拥有独立的名称、运行状态、启动配置和日志，支持启动、查看、停止、重启及删除。
+
+本项目采用 [MIT 许可证](LICENSE)。
 
 彻底告别 Windows 命令行后台运行的常见烦恼与陷阱：
 
@@ -16,6 +20,24 @@
 - **不同终端行为不一致**：CMD、PowerShell、Git Bash 对进程启动、控制事件、路径和参数的处理存在差异，同一套后台运行脚本未必能在不同终端可靠工作。
 
 **注意：本程序不注册系统服务，系统关机相应的Job（作业）随之终止，亦不会随系统启动自动启动，如需随系统启动，请使用winSW，详见：[Windows 服务](#windows-服务)**
+
+## 安装
+
+### 手动安装
+
+在 [GitHub Releases](https://github.com/hgx127/runinbg/releases) 页面选择正式版本：
+AMD64/x64 下载 `runinbg_windows_amd64.zip`，ARM64 下载
+`runinbg_windows_arm64.zip`。首次发布前该页面可能没有可下载版本。
+在 PowerShell 中运行 `Get-CimInstance Win32_ComputerSystem | Select-Object SystemType`
+可查看系统类型；Windows 设置中的“系统 → 关于 → 系统类型”也会显示架构。
+
+解压后将 `runinbg.exe` 放在长期保留的目录中，把该目录加入用户 `Path`
+环境变量，然后重新打开终端。输入 `runinbg version` 验证；安装包不需要
+Go 或 Python。以下使用说明里的 `.\bin\runinbg.exe` 是从源码构建时的路径；
+加入 PATH 后可替换为 `runinbg`。
+
+`checksums.txt` 包含每个 ZIP 的 SHA256，可在 PowerShell 中使用
+`Get-FileHash .\runinbg_windows_amd64.zip -Algorithm SHA256` 核对。
 
 ## 60 秒上手
 
@@ -444,6 +466,5 @@ go test -p=1 ./...
 
 ### 第三方许可证
 
-YAML 解析使用 `go.yaml.in/yaml/v3`。分发编译产物时，请一并提供
-`third_party/go-yaml/` 下的上游许可证、声明及 Apache 2.0 许可证文本。
-若合并发布配置到本分支，需要将该目录加入发行归档。
+YAML 解析使用 `go.yaml.in/yaml/v3`。发行归档包含 `third_party/go-yaml/`
+下的上游许可证、声明及 Apache 2.0 许可证文本；其他方式分发编译产物时也请一并提供。
