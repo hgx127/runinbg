@@ -21,6 +21,9 @@ const (
 	createUnicodeEnv       = 0x00000400
 	createNoWindow         = 0x08000000
 	createBreakawayFromJob = 0x01000000
+	extendedStartupInfo    = 0x00080000
+
+	procThreadAttributeHandleList = 0x00020002
 
 	extendedLimitInformation  = 9
 	jobObjectLimitKillOnClose = 0x00002000
@@ -42,7 +45,15 @@ var (
 	procOpenProcess          = kernel32.NewProc("OpenProcess")
 	procResumeThread         = kernel32.NewProc("ResumeThread")
 	procIsProcessInJob       = kernel32.NewProc("IsProcessInJob")
+	procInitializeAttributes = kernel32.NewProc("InitializeProcThreadAttributeList")
+	procUpdateAttribute      = kernel32.NewProc("UpdateProcThreadAttribute")
+	procDeleteAttributes     = kernel32.NewProc("DeleteProcThreadAttributeList")
 )
+
+type startupInfoEx struct {
+	syscall.StartupInfo
+	attributes unsafe.Pointer
+}
 
 type basicLimitInformation struct {
 	PerProcessUserTimeLimit int64
@@ -200,22 +211,62 @@ func StartDetached(options StartOptions, suspended bool) (*Process, error) {
 	handles = append(handles, stdErr)
 	defer closeFiles(handles)
 
-	startup := &syscall.StartupInfo{
-		Cb:         uint32(unsafe.Sizeof(syscall.StartupInfo{})),
-		Flags:      syscall.STARTF_USESTDHANDLES | syscall.STARTF_USESHOWWINDOW,
-		ShowWindow: 0,
-		StdInput:   syscall.Handle(stdIn.Fd()),
-		StdOutput:  syscall.Handle(stdOut.Fd()),
-		StdErr:     syscall.Handle(stdErr.Fd()),
+	stdHandles := []syscall.Handle{syscall.Handle(stdIn.Fd()), syscall.Handle(stdOut.Fd()), syscall.Handle(stdErr.Fd())}
+	inherited := make([]syscall.Handle, 0, len(stdHandles))
+	for _, handle := range stdHandles {
+		found := false
+		for _, existing := range inherited {
+			if handle == existing {
+				found = true
+				break
+			}
+		}
+		if !found {
+			inherited = append(inherited, handle)
+		}
+	}
+	var attributeSize uintptr
+	_, _, sizeErr := procInitializeAttributes.Call(0, 1, 0, uintptr(unsafe.Pointer(&attributeSize)))
+	if attributeSize == 0 || !errors.Is(sizeErr, syscall.ERROR_INSUFFICIENT_BUFFER) {
+		return nil, fmt.Errorf("query process attribute list size: %w", sizeErr)
+	}
+	attributeBytes := make([]byte, attributeSize)
+	attributeList := unsafe.Pointer(&attributeBytes[0])
+	r1, _, callErr := procInitializeAttributes.Call(uintptr(attributeList), 1, 0, uintptr(unsafe.Pointer(&attributeSize)))
+	if r1 == 0 {
+		return nil, fmt.Errorf("initialize process attribute list: %w", callErr)
+	}
+	defer func() {
+		procDeleteAttributes.Call(uintptr(attributeList))
+		runtime.KeepAlive(attributeBytes)
+		runtime.KeepAlive(inherited)
+	}()
+	r1, _, callErr = procUpdateAttribute.Call(
+		uintptr(attributeList), 0, procThreadAttributeHandleList,
+		uintptr(unsafe.Pointer(&inherited[0])), uintptr(len(inherited))*unsafe.Sizeof(inherited[0]), 0, 0,
+	)
+	if r1 == 0 {
+		return nil, fmt.Errorf("restrict inherited handles: %w", callErr)
+	}
+	startup := &startupInfoEx{
+		StartupInfo: syscall.StartupInfo{
+			Cb:         uint32(unsafe.Sizeof(startupInfoEx{})),
+			Flags:      syscall.STARTF_USESTDHANDLES | syscall.STARTF_USESHOWWINDOW,
+			ShowWindow: 0,
+			StdInput:   stdHandles[0],
+			StdOutput:  stdHandles[1],
+			StdErr:     stdHandles[2],
+		},
+		attributes: attributeList,
 	}
 	security := &syscall.SecurityAttributes{Length: uint32(unsafe.Sizeof(syscall.SecurityAttributes{}))}
 	processInfo := &syscall.ProcessInformation{}
-	flags := uint32(createNewProcessGroup | createUnicodeEnv | createNoWindow | detachedProcess)
+	flags := uint32(createNewProcessGroup | createUnicodeEnv | createNoWindow | detachedProcess | extendedStartupInfo)
 	if suspended {
 		flags |= createSuspended
 	}
 
-	err = syscall.CreateProcess(app, command, security, security, true, flags|createBreakawayFromJob, env, dir, startup, processInfo)
+	err = syscall.CreateProcess(app, command, security, security, true, flags|createBreakawayFromJob, env, dir, &startup.StartupInfo, processInfo)
 	if err != nil {
 		if errors.Is(err, errorAccessDenied) && CurrentProcessIsInJob() {
 			return nil, fmt.Errorf("CreateProcess %q: parent Job does not permit breakaway; refusing to start a process whose lifetime cannot be detached: %w", options.Program, err)

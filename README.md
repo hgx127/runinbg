@@ -163,6 +163,50 @@ runinbg.exe start <作业名> [选项] <目标程序> [参数...]
   "D:\Python313\python.exe" "D:\apps\worker.py" --once
 ```
 
+### 使用 YAML 配置启动
+
+一个 YAML 文件定义一个作业，例如 `job.yaml`：
+
+```yaml
+program: ping.exe
+args:
+  - '-t'
+  - '127.0.0.1'
+cwd: .
+stdout: logs/ping.out.log
+stderr: logs/ping.err.log
+env:
+  MODE: '${RUNINBG_MODE:-default}'
+```
+
+```powershell
+.\bin\runinbg.exe start ping-demo --conf .\job.yaml
+.\bin\runinbg.exe start another-job --conf .\job.yaml --json
+```
+
+`program` 必填；`args` 为字符串列表，`env` 为字符串映射，其他字段均可省略。
+字符串形式的数字等值应加引号。配置文件只能包含一个 YAML 文档；未知字段、
+重复字段、类型错误和缺少程序均会报错。`--conf` 可与 `--json` 一起使用，
+但不能与命令行启动选项或目标程序混用。
+
+配置中的相对路径以配置文件所在目录为基准，省略 `cwd` 时也使用该目录。
+带路径分隔符的 `program` 相对配置文件目录解析；普通程序名先从工作目录再从
+PATH 查找。`args` 原样传给目标程序，不进行路径改写或变量展开。
+
+`env` 的值支持 `${NAME}`、`${NAME:-默认值}`、`{$NAME}` 和
+`{$NAME:-默认值}`，从运行 `runinbg` 的环境读取变量，不引用配置内其他 `env`
+字段。无默认值且变量未设置时报错；使用 `:-` 时，变量未设置或为空均使用默认值。
+展开只进行一次，不支持嵌套表达式；`$$` 可转义 `$`，例如 `$${NAME}` 和
+`{$$NAME}` 分别得到字面量 `${NAME}` 和 `{$NAME}`。
+展开后的环境值会写入作业配置以支持重启，不要在配置或环境中提供需要保密的值。
+
+普通 `restart <作业名>` 使用最近一次成功应用的配置，不读取文件。
+`restart <作业名> --conf` 则重新读取最初指定的配置文件；读取或校验失败时
+不会停止正在运行的作业。通过普通命令启动、没有配置文件路径的作业不支持
+`restart --conf`。成功重载后，普通重启使用新配置；若停止后新进程启动失败，
+会报告错误并尝试保留上一次成功的配置供重试；若终止或回滚失败，错误信息会提示
+需要人工检查。
+
 ### 查看全部作业
 
 ```powershell
@@ -405,13 +449,13 @@ RUNINBG_HOME=/d/runinbg-data ./bin/runinbg.exe list
 PowerShell：
 
 ```powershell
-go build -trimpath -o .\bin\runinbg.exe .\cmd\runinbg
+go build -trimpath -ldflags "-s -w" -o .\bin\runinbg.exe .\cmd\runinbg
 ```
 
 Git Bash：
 
 ```bash
-go build -trimpath -o ./bin/runinbg.exe ./cmd/runinbg
+go build -trimpath -ldflags '-s -w' -o ./bin/runinbg.exe ./cmd/runinbg
 ```
 
 或运行：
@@ -420,8 +464,16 @@ go build -trimpath -o ./bin/runinbg.exe ./cmd/runinbg
 .\scripts\build.ps1
 ```
 
+上述构建去除调试符号以减小体积；需要调试器符号时可去掉 `-ldflags` 参数。
+
 测试：
 
 ```powershell
 go test -p=1 ./...
 ```
+
+### 第三方许可证
+
+YAML 解析使用 `go.yaml.in/yaml/v3`。分发编译产物时，请一并提供
+`third_party/go-yaml/` 下的上游许可证、声明及 Apache 2.0 许可证文本。
+若合并发布配置到本分支，需要将该目录加入发行归档。

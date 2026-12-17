@@ -28,11 +28,12 @@ const usage = `runinbg - reliable Windows detached job manager
 
 Usage:
   runinbg start <job-id> [options] <program> [args...]
+  runinbg start <job-id> --conf <file> [--json]
   runinbg list [--json]
   runinbg status <job-id> [--json]
   runinbg logs <job-id> [--stream stdout|stderr] [--lines N] [--follow]
   runinbg stop <job-id> [--timeout 10s]
-  runinbg restart <job-id> [--timeout 10s]
+  runinbg restart <job-id> [--timeout 10s] [--conf]
   runinbg delete <job-id>
   runinbg version
 
@@ -151,6 +152,14 @@ func runStart(args []string) error {
 	stdout := fs.String("stdout", "", "")
 	stderr := fs.String("stderr", "", "")
 	jsonOutput := fs.Bool("json", false, "")
+	var configPath string
+	fs.Func("conf", "", func(value string) error {
+		if configPath != "" || value == "" {
+			return errors.New("--conf requires exactly one nonempty path")
+		}
+		configPath = value
+		return nil
+	})
 	var env envValues
 	fs.Var(&env, "env", "")
 	if err := fs.Parse(fsArgs); err != nil {
@@ -158,6 +167,28 @@ func runStart(args []string) error {
 	}
 	if len(fs.Args()) != 0 {
 		return fmt.Errorf("unexpected start argument %q", fs.Args()[0])
+	}
+
+	var config jobConfig
+	if configPath != "" {
+		if len(command) != 0 {
+			return errors.New("--conf cannot be combined with a target program")
+		}
+		var conflict string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "conf" && f.Name != "json" {
+				conflict = f.Name
+			}
+		})
+		if conflict != "" {
+			return fmt.Errorf("--conf cannot be combined with --%s", conflict)
+		}
+		config, err = readJobConfig(configPath)
+		if err != nil {
+			return err
+		}
+		command = append([]string{config.program}, config.args...)
+		*cwd, *stdout, *stderr, env = config.cwd, config.stdout, config.stderr, config.env
 	}
 
 	store, err := defaultStore()
@@ -184,7 +215,8 @@ func runStart(args []string) error {
 		}
 		return err
 	}
-	st, err := launchSpecLocked(store, paths, spec, true)
+	spec.ConfigFile = config.path
+	st, err := launchSpecLocked(store, paths, spec, true, nil)
 	if err != nil {
 		return err
 	}
@@ -279,16 +311,7 @@ func makeSpec(id string, command []string, cwd, stdout, stderr string, env envVa
 	}, nil
 }
 
-func launchSpec(store *state.Store, paths state.JobPaths, spec model.Spec, removeOnFailure bool) (result model.State, resultErr error) {
-	lock, err := state.AcquireLock(paths.Lock)
-	if err != nil {
-		return model.State{}, err
-	}
-	defer lock.Release()
-	return launchSpecLocked(store, paths, spec, removeOnFailure)
-}
-
-func launchSpecLocked(store *state.Store, paths state.JobPaths, spec model.Spec, removeOnFailure bool) (result model.State, resultErr error) {
+func launchSpecLocked(store *state.Store, paths state.JobPaths, spec model.Spec, removeOnFailure bool, previous *model.Spec) (result model.State, resultErr error) {
 	var process *windowsapi.Process
 	defer func() {
 		if process != nil {
@@ -344,6 +367,49 @@ func launchSpecLocked(store *state.Store, paths state.JobPaths, spec model.Spec,
 		Token:         spec.Token,
 		Status:        model.StatusStarting,
 		UpdatedAt:     now,
+	}
+	if previous != nil {
+		defer func() {
+			if resultErr == nil {
+				return
+			}
+			if process != nil {
+				_, exited, err := process.Wait(0)
+				if err != nil {
+					resultErr = fmt.Errorf("%w; inspect failed supervisor: %v", resultErr, err)
+					return
+				}
+				if !exited {
+					if err := process.Terminate(1); err != nil {
+						resultErr = fmt.Errorf("%w; terminate failed supervisor: %v", resultErr, err)
+						return
+					}
+					_, exited, err = process.Wait(5 * time.Second)
+					if err != nil || !exited {
+						resultErr = fmt.Errorf("%w; wait for failed supervisor: exited=%t error=%v", resultErr, exited, err)
+						return
+					}
+				}
+			}
+			var failed model.State
+			if err := state.ReadJSON(paths.State, &failed); err != nil {
+				resultErr = fmt.Errorf("%w; read failed launch state: %v", resultErr, err)
+				failed = st
+			} else if failed.ID != spec.ID {
+				resultErr = fmt.Errorf("%w; failed launch state identity mismatch", resultErr)
+				failed = st
+			}
+			failed.Status = model.StatusFailed
+			failed.Error = resultErr.Error()
+			failed.FinishedAt = model.Now()
+			failed.UpdatedAt = failed.FinishedAt
+			if err := state.WriteJSON(paths.State, &failed); err != nil {
+				resultErr = fmt.Errorf("%w; persist failed state: %v", resultErr, err)
+			}
+			if err := state.WriteJSON(paths.Spec, previous); err != nil {
+				resultErr = fmt.Errorf("%w; restore previous job configuration: %v", resultErr, err)
+			}
+		}()
 	}
 	if err := state.WriteJSON(paths.Spec, &spec); err != nil {
 		return st, err
@@ -595,6 +661,11 @@ func stopJob(store *state.Store, id string, timeout time.Duration) error {
 		return err
 	}
 	defer lock.Release()
+	return stopJobLocked(store, id, timeout)
+}
+
+func stopJobLocked(store *state.Store, id string, timeout time.Duration) error {
+	paths := store.Paths(id)
 	_, st, _, err := store.Load(id)
 	if err != nil {
 		if _, statErr := os.Stat(paths.Dir); errors.Is(statErr, os.ErrNotExist) {
@@ -677,7 +748,7 @@ func stopJob(store *state.Store, id string, timeout time.Duration) error {
 }
 
 func runRestart(args []string) error {
-	id, timeout, err := parseLifecycleArgs(args, "restart")
+	id, timeout, reload, err := parseRestartArgs(args)
 	if err != nil {
 		return err
 	}
@@ -685,28 +756,58 @@ func runRestart(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := state.ValidateID(id); err != nil {
+		return err
+	}
+	paths := store.Paths(id)
+	lock, err := state.AcquireLock(paths.Lock)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 	spec, oldState, paths, err := store.Load(id)
 	if err != nil {
 		return err
 	}
+	previous := spec
+	if reload {
+		if spec.ConfigFile == "" {
+			return fmt.Errorf("job %q has no saved config file", id)
+		}
+		config, err := readJobConfig(spec.ConfigFile)
+		if err != nil {
+			return err
+		}
+		spec, err = makeSpec(id, append([]string{config.program}, config.args...), config.cwd, config.stdout, config.stderr, config.env, paths)
+		if err != nil {
+			return fmt.Errorf("validate config %q: %w", config.path, err)
+		}
+		spec.ConfigFile = config.path
+	}
 	if isActive(effectiveStatus(oldState)) {
-		if err := stopJob(store, id, timeout); err != nil {
+		if err := stopJobLocked(store, id, timeout); err != nil {
 			return err
 		}
 	}
-	token, err := randomToken()
-	if err != nil {
-		return err
+	if !reload {
+		token, err := randomToken()
+		if err != nil {
+			return err
+		}
+		instance, err := randomToken()
+		if err != nil {
+			return err
+		}
+		spec.Token = token
+		spec.InstanceID = instance
+		spec.JobName = `Local\runinbg-job-` + instance[:16]
+		spec.CreatedAt = model.Now()
 	}
-	instance, err := randomToken()
-	if err != nil {
-		return err
+	var restore *model.Spec
+	if reload {
+		restore = &previous
 	}
-	spec.Token = token
-	spec.InstanceID = instance
-	spec.JobName = `Local\runinbg-job-` + instance[:16]
-	spec.CreatedAt = model.Now()
-	st, err := launchSpec(store, paths, spec, false)
+	st, err := launchSpecLocked(store, paths, spec, false, restore)
 	if err != nil {
 		return err
 	}
@@ -933,6 +1034,26 @@ func parseLifecycleArgs(args []string, command string) (string, time.Duration, e
 	return id, *timeout, nil
 }
 
+func parseRestartArgs(args []string) (string, time.Duration, bool, error) {
+	if len(args) == 0 {
+		return "", 0, false, errors.New("restart requires a job id")
+	}
+	fs := flag.NewFlagSet("restart", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	timeout := fs.Duration("timeout", 10*time.Second, "")
+	reload := fs.Bool("conf", false, "")
+	if err := fs.Parse(args[1:]); err != nil {
+		return "", 0, false, err
+	}
+	if len(fs.Args()) != 0 {
+		return "", 0, false, fmt.Errorf("unexpected restart argument %q", fs.Args()[0])
+	}
+	if *timeout <= 0 {
+		return "", 0, false, errors.New("--timeout must be positive")
+	}
+	return args[0], *timeout, *reload, nil
+}
+
 func parseOneJobWithNoFlags(args []string, command string) (string, bool, error) {
 	if len(args) != 1 {
 		return "", false, fmt.Errorf("%s requires exactly one job id", command)
@@ -1039,6 +1160,7 @@ func randomToken() (string, error) {
 }
 
 func splitStartArgs(args []string) (options, command []string, err error) {
+	hasConfig := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, isOption := strings.CutPrefix(arg, "--")
@@ -1053,7 +1175,10 @@ func splitStartArgs(args []string) (options, command []string, err error) {
 			}
 			switch name {
 			case "json":
-			case "cwd", "stdout", "stderr", "env":
+			case "cwd", "stdout", "stderr", "env", "conf":
+				if name == "conf" {
+					hasConfig = true
+				}
 				if !inline {
 					if i+1 >= len(args) {
 						return nil, nil, fmt.Errorf("start option %s requires a value", arg)
@@ -1067,6 +1192,9 @@ func splitStartArgs(args []string) (options, command []string, err error) {
 		}
 
 		return args[:i], args[i:], nil
+	}
+	if hasConfig {
+		return args, nil, nil
 	}
 	return nil, nil, errors.New("start requires a target program")
 }

@@ -11,6 +11,7 @@ type Spec struct {
 	Program       string            `json:"program"`
 	Args          []string          `json:"args,omitempty"`
 	WorkingDir    string            `json:"workingDirectory"`
+	ConfigFile    string            `json:"configFile,omitempty"`
 	Env           map[string]string `json:"environment,omitempty"`
 	Stdout        string            `json:"stdout"`
 	Stderr        string            `json:"stderr"`

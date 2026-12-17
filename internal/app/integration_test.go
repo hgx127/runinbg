@@ -72,6 +72,106 @@ func TestDetachedStartArgumentsAndStop(t *testing.T) {
 	}
 }
 
+func TestConfigStartAndRestart(t *testing.T) {
+	requireBreakawayHost(t)
+	_, cli, helper := testBinaries(t)
+	home, configDir := t.TempDir(), t.TempDir()
+	configPath := filepath.Join(configDir, "job.yaml")
+	quote := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+	writeConfig := func(mode, label string) {
+		t.Helper()
+		content := fmt.Sprintf("program: %s\nargs: [loop, --record, record.json, %s]\nstdout: logs/out.log\nenv:\n  MODE: '${RUNINBG_INTEGRATION_MODE:-default}'\n", quote(helper), quote(label))
+		if mode == "fail" {
+			content = fmt.Sprintf("program: %s\nargs: [exit, 100ms, '7']\n", quote(helper))
+		}
+		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("RUNINBG_INTEGRATION_MODE", "first")
+	writeConfig("", "first")
+	t.Cleanup(func() { _ = runCLIBestEffort(cli, home, "stop", "configured", "--timeout", "3s") })
+	output := runCLI(t, cli, home, "start", "configured", "--conf", configPath, "--json")
+	var started model.State
+	if err := json.Unmarshal([]byte(output), &started); err != nil || started.ID != "configured" {
+		t.Fatalf("start JSON = %q, %v", output, err)
+	}
+	store, err := state.New(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadSpec := func() model.Spec {
+		t.Helper()
+		spec, _, _, err := store.Load("configured")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+	spec := loadSpec()
+	if spec.ConfigFile != configPath || spec.WorkingDir != configDir || spec.Stdout != filepath.Join(configDir, "logs", "out.log") || spec.Env["MODE"] != "first" {
+		t.Fatalf("initial spec = %+v", spec)
+	}
+	record := filepath.Join(configDir, "record.json")
+	eventually(t, 3*time.Second, func() bool {
+		data, err := os.ReadFile(record)
+		return err == nil && strings.Contains(string(data), "first")
+	})
+	t.Setenv("RUNINBG_INTEGRATION_MODE", "second")
+	writeConfig("", "second")
+	runCLI(t, cli, home, "restart", "configured", "--conf", "--timeout", "5s")
+	spec = loadSpec()
+	if spec.Env["MODE"] != "second" || spec.Args[len(spec.Args)-1] != "second" {
+		t.Fatalf("reloaded spec = %+v", spec)
+	}
+	if err := os.WriteFile(configPath, []byte("unknown: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := loadTestState(t, home, "configured")
+	cmd := exec.Command(cli, "restart", "configured", "--conf")
+	cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
+	if output, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("invalid reload succeeded: %s", output)
+	}
+	after := loadTestState(t, home, "configured")
+	if after.InstanceID != before.InstanceID || effectiveStatus(after) != model.StatusRunning {
+		t.Fatalf("invalid reload changed running job: before=%+v after=%+v", before, after)
+	}
+	runCLI(t, cli, home, "restart", "configured")
+	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
+		t.Fatalf("ordinary restart did not retain latest config: %+v", spec)
+	}
+	writeConfig("fail", "")
+	cmd = exec.Command(cli, "restart", "configured", "--conf")
+	cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
+	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "code 7") {
+		t.Fatalf("failed reload error=%v output=%s", err, output)
+	}
+	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
+		t.Fatalf("failed reload lost previous config: %+v", spec)
+	}
+	runCLI(t, cli, home, "restart", "configured")
+}
+
+func TestConfigStartRejectsMixedOptions(t *testing.T) {
+	_, cli, helper := testBinaries(t)
+	home := t.TempDir()
+	for _, args := range [][]string{
+		{"start", "mixed", "--conf", "missing.yaml", "--cwd", home},
+		{"start", "mixed", "--conf", "missing.yaml", helper},
+		{"start", "mixed", "--conf", "one.yaml", "--conf", "two.yaml"},
+	} {
+		cmd := exec.Command(cli, args...)
+		cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
+		if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "--conf") {
+			t.Fatalf("mixed arguments %q: error=%v output=%s", args, err, output)
+		}
+		if _, err := os.Stat(filepath.Join(home, "jobs", "mixed")); !os.IsNotExist(err) {
+			t.Fatalf("mixed arguments registered a job: %v", err)
+		}
+	}
+}
+
 func TestGitBashExitDoesNotStopJob(t *testing.T) {
 	requireBreakawayHost(t)
 	_, cli, _ := testBinaries(t)
@@ -279,6 +379,7 @@ func testBinaries(t *testing.T) (root, cli, helper string) {
 func runCLI(t *testing.T, cli, home string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command(cli, args...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
