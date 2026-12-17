@@ -10,7 +10,7 @@ try {
     $null = Get-Command go -ErrorAction Stop
     $parent = Split-Path -Parent $Output
     New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    & go build -trimpath -o $Output ./cmd/runinbg
+    & go build -trimpath -ldflags "-s -w" -o $Output ./cmd/runinbg
     if ($LASTEXITCODE -ne 0) {
         throw "go build failed with exit code $LASTEXITCODE"
     }
