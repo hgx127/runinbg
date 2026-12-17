@@ -23,7 +23,10 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
+      - README.en.md
       - LICENSE
+      - src: third_party/go-yaml/*
+        dst: third_party/go-yaml
 
 checksum:
   name_template: checksums.txt

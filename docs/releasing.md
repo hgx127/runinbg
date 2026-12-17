@@ -3,22 +3,37 @@
 ## 发布流程
 
 GoReleaser 2.20.6 构建 Windows AMD64/ARM64（CGO 关闭），注入版本、提交和构建时间，
-分别打包 ZIP 并生成 SHA256。GitHub Actions 只在推送 `v*` tag 时先运行测试和
-`go vet`，再由 GoReleaser 创建 Release 草稿、上传制品，最后公开草稿。
-普通 push/PR 不发布。GitHub Release 是二进制来源；ZIP 各含一个 EXE、README
-和 MIT 许可证。
+分别打包 ZIP 并生成 SHA256。ZIP 包含 EXE、中英文 README、MIT 许可证及 YAML
+依赖的许可证和声明。Scoop 和 WinGet 的文件保留，但本次发布不启用这两个渠道。
 
-在已提交、已推送且经过审查的提交上执行：
+先将变更提交、推送到 `dev`。该分支的 push 和指向 `main` 的 PR 会执行 Windows
+测试、`go vet`、GoReleaser 检查和 snapshot 归档验证，不创建标签或 Release。
+审查 README、CHANGELOG 和版本信息，确认 PR CI 通过后，使用 GitHub 的
+**Create a merge commit** 合并 `dev` 到 `main`。
+
+拉取合并后的 `main`，确认标签不存在，再执行：
 
 ```powershell
+git switch main
+git pull --ff-only origin main
 git tag v0.1.0
 git push origin v0.1.0
 ```
 
-查看 Actions 中的 Release 工作流及 [Releases](https://github.com/hgx127/runinbg/releases)
-确认结果。用户可运行 `runinbg version` 查询发布信息；源码直接构建默认显示
-`dev` / `unknown`。预发布 tag 会标为 prerelease，不会生成 WinGet 清单。
-为便于 Scoop 和 WinGet 使用，正式版本采用 `vMAJOR.MINOR.PATCH`。
+标签必须指向 `main` 上的提交。标签工作流先执行 CI，然后创建 Release 草稿、
+上传并下载验证制品和校验和，最后公开草稿。查看 Actions 中的 Release 工作流及
+[Releases](https://github.com/hgx127/runinbg/releases) 确认结果；snapshot 无法
+预先验证 GitHub Release 的创建和上传。用户可运行 `runinbg version` 查询发布信息；
+源码直接构建默认显示 `dev` / `unknown`。正式版本采用 `vMAJOR.MINOR.PATCH`，
+预发布 tag 会标为 prerelease。
+
+发布验证后，将 `main` 同步回 `dev` 并推送：
+
+```powershell
+git switch dev
+git merge origin/main
+git push origin dev
+```
 
 ## 安全与失败恢复
 
@@ -28,18 +43,14 @@ git push origin v0.1.0
 先检查 Actions 日志与草稿资产；若草稿确由这次失败产生且可以安全丢弃，
 维护者手动删除该草稿后，在 Actions 中重跑发布 job。不要删除已经公开的
 Release 或覆盖已分发资产：修复后发布新版本，避免破坏已记录的 SHA256。
-如果 Release 已公开、仅后续 WinGet job 失败，只重跑失败的 WinGet job，
-不要重跑全部 job；公开的 Release 不受该 job 失败影响。
-
 本地检查（GoReleaser 版本与工作流一致）：
 
 ```powershell
 go test -p=1 ./...
 go vet ./...
-.\scripts\test-winget-manifests.ps1
 goreleaser check
 goreleaser release --snapshot --clean
-Get-FileHash .\dist\runinbg_windows_amd64.zip -Algorithm SHA256
+.\scripts\check-release-assets.ps1 -AssetsDirectory .\dist
 ```
 
 Snapshot 不创建远程 Release；`--clean` 会清空本地 `dist`，不要把需要保留的
@@ -47,7 +58,7 @@ Snapshot 不创建远程 Release；`--clean` 会清空本地 `dist`，不要把�
 
 ## Scoop
 
-尚无实际 bucket。发布首个稳定版本后，创建独立 bucket 仓库，将
+目前未启用，也没有实际 bucket。将来启用时，创建独立 bucket 仓库，将
 [`runinbg.json.template`](../packaging/scoop/runinbg.json.template) 复制为其
 `bucket/runinbg.json`：用版本号（不含 `v`）和已发布 ZIP 的 SHA256 替换
 三个占位符，核对 URL、安装及卸载。将
@@ -71,14 +82,13 @@ Scoop 环境验证安装、更新、卸载不会影响数据。
 ## WinGet
 
 PackageIdentifier 为 `mksense.runinbg`，发布者暂按标识前缀填写为 `mksense`，
-许可证为 `MIT`；尚未提交社区仓库。正式稳定版本公开成功后，同一工作流会下载
-Release 的两个 ZIP 和 checksums，校验 SHA256，生成 WinGet 1.12.0 多文件清单，执行 `winget validate`，
-并作为 Actions artifact 上传供人工检查。若生成或校验失败，该 job 失败；
-已经公开的 GitHub Release 不会自动撤回。
+许可证为 `MIT`；尚未提交社区仓库。清单生成脚本、测试和工作流 job 保留，
+但当前工作流禁用该 job，也不运行清单生成测试。将来启用前需重新验证现行
+WinGet schema、工具和发布步骤。
 
 如果需要为已有版本重新生成，可在 PowerShell 7 中下载该版本资产，手动运行
 `scripts/new-winget-manifests.ps1`（参数见脚本），然后执行
-`winget validate --manifest <生成目录>`；也可等待下一次发布。CI 需要可用的
+`winget validate --manifest <生成目录>`。启用该 job 后 CI 需要可用的
 `winget` 命令，若 runner 不提供它，生成 job 会失败，需先修复环境。
 
 首次提交前须检查 ZIP portable 安装、别名、升级和卸载，按

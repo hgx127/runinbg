@@ -1,5 +1,7 @@
 # runinbg
 
+[English](README.en.md) | 简体中文
+
 `runinbg.exe` 让命令行程序脱离当前终端独立运行，并提供统一的后台进程管理，支持 CMD、PowerShell、PowerShell 7 和 Git Bash 等终端。
 
 它将每次启动的后台程序作为一个 Job（作业）进行管理。每个作业拥有独立的名称、运行状态、启动配置和日志，支持启动、查看、停止、重启及删除。
@@ -36,16 +38,6 @@ Go 或 Python。以下使用说明里的 `.\bin\runinbg.exe` 是从源码构建�
 
 `checksums.txt` 包含每个 ZIP 的 SHA256，可在 PowerShell 中使用
 `Get-FileHash .\runinbg_windows_amd64.zip -Algorithm SHA256` 核对。
-
-### Scoop
-
-尚未建立 Scoop bucket；建立并完成验证后才可通过 Scoop 安装。维护者配置步骤见
-[发布维护指南](docs/releasing.md#scoop)。
-
-### WinGet
-
-尚未提交或收录到 WinGet 社区仓库，暂不能通过 WinGet 安装。清单生成及提交步骤见
-[发布维护指南](docs/releasing.md#winget)。
 
 ## 60 秒上手
 
@@ -474,6 +466,5 @@ go test -p=1 ./...
 
 ### 第三方许可证
 
-YAML 解析使用 `go.yaml.in/yaml/v3`。分发编译产物时，请一并提供
-`third_party/go-yaml/` 下的上游许可证、声明及 Apache 2.0 许可证文本。
-若合并发布配置到本分支，需要将该目录加入发行归档。
+YAML 解析使用 `go.yaml.in/yaml/v3`。发行归档包含 `third_party/go-yaml/`
+下的上游许可证、声明及 Apache 2.0 许可证文本；其他方式分发编译产物时也请一并提供。

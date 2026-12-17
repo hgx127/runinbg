@@ -2,8 +2,13 @@ name: Release
 
 on:
   push:
+    branches:
+      - dev
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
 
 permissions: {}
 
@@ -12,7 +17,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ci:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Download modules
+        run: go mod download
+      - name: Test
+        run: go test -p=1 ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Check GoReleaser configuration
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: check
+      - name: Build snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --snapshot --clean
+      - name: Verify snapshot assets
+        shell: pwsh
+        run: ./scripts/check-release-assets.ps1 -AssetsDirectory ./dist -ExpectedCommit $env:GITHUB_SHA
+
   release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: ci
     runs-on: windows-latest
     permissions:
       contents: write
@@ -27,6 +69,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Require a commit on main
+        shell: pwsh
+        run: |
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch main.' }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Release tag must point to a commit on main.' }
       - name: Refuse existing release
         shell: pwsh
         env:
@@ -41,15 +90,6 @@ jobs:
           if ($response -notmatch '(?m)^HTTP/\S+ 404\b') {
             Write-Error "Could not check the existing release: $response"
           }
-      - name: Download modules
-        run: go mod download
-      - name: Test
-        run: go test -p=1 ./...
-      - name: Vet
-        run: go vet ./...
-      - name: Test WinGet manifest generation
-        shell: pwsh
-        run: ./scripts/test-winget-manifests.ps1
       - name: Build and upload draft release
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -57,6 +97,17 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      - name: Verify uploaded draft assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir $assets
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download draft assets.' }
+          ./scripts/check-release-assets.ps1 -AssetsDirectory $assets -ExpectedVersion ($env:TAG.Substring(1)) -ExpectedCommit $env:GITHUB_SHA
       - name: Publish completed draft
         shell: pwsh
         env:
@@ -69,8 +120,7 @@ jobs:
   winget-manifests:
     needs: release
     if: >-
-      !contains(github.ref_name, '-') &&
-      !contains(github.ref_name, '+')
+      false
     runs-on: windows-latest
     permissions:
       contents: read
