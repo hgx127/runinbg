@@ -1,0 +1,36 @@
+version: 2
+
+project_name: runinbg
+
+builds:
+  - main: ./cmd/runinbg
+    binary: runinbg
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X runinbg/internal/app.version={{ .Version }} -X runinbg/internal/app.commit={{ .Commit }} -X runinbg/internal/app.buildDate={{ .Date }}
+
+archives:
+  - formats:
+      - zip
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  draft: true
+  prerelease: auto
+  preflight:
+    fail_on_error: true

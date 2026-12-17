@@ -4,6 +4,8 @@
 
 它将每次启动的后台程序作为一个 Job（作业）进行管理。每个作业拥有独立的名称、运行状态、启动配置和日志，支持启动、查看、停止、重启及删除。
 
+本项目采用 [MIT 许可证](LICENSE)。
+
 彻底告别 Windows 命令行后台运行的常见烦恼与陷阱：
 
 - **终端关闭，后台进程跟着退出**：关闭 CMD、PowerShell 或 Git Bash 窗口，原本以为已经脱离终端的程序却意外终止。
@@ -16,6 +18,34 @@
 - **不同终端行为不一致**：CMD、PowerShell、Git Bash 对进程启动、控制事件、路径和参数的处理存在差异，同一套后台运行脚本未必能在不同终端可靠工作。
 
 **注意：本程序不注册系统服务，系统关机相应的Job（作业）随之终止，亦不会随系统启动自动启动，如需随系统启动，请使用winSW，详见：[Windows 服务](#windows-服务)**
+
+## 安装
+
+### 手动安装
+
+在 [GitHub Releases](https://github.com/hgx127/runinbg/releases) 页面选择正式版本：
+AMD64/x64 下载 `runinbg_windows_amd64.zip`，ARM64 下载
+`runinbg_windows_arm64.zip`。首次发布前该页面可能没有可下载版本。
+在 PowerShell 中运行 `Get-CimInstance Win32_ComputerSystem | Select-Object SystemType`
+可查看系统类型；Windows 设置中的“系统 → 关于 → 系统类型”也会显示架构。
+
+解压后将 `runinbg.exe` 放在长期保留的目录中，把该目录加入用户 `Path`
+环境变量，然后重新打开终端。输入 `runinbg version` 验证；安装包不需要
+Go 或 Python。以下使用说明里的 `.\bin\runinbg.exe` 是从源码构建时的路径；
+加入 PATH 后可替换为 `runinbg`。
+
+`checksums.txt` 包含每个 ZIP 的 SHA256，可在 PowerShell 中使用
+`Get-FileHash .\runinbg_windows_amd64.zip -Algorithm SHA256` 核对。
+
+### Scoop
+
+尚未建立 Scoop bucket；建立并完成验证后才可通过 Scoop 安装。维护者配置步骤见
+[发布维护指南](docs/releasing.md#scoop)。
+
+### WinGet
+
+尚未提交或收录到 WinGet 社区仓库，暂不能通过 WinGet 安装。清单生成及提交步骤见
+[发布维护指南](docs/releasing.md#winget)。
 
 ## 60 秒上手
 
