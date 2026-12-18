@@ -151,6 +151,16 @@ func TestConfigStartAndRestart(t *testing.T) {
 		t.Fatalf("failed reload lost previous config: %+v", spec)
 	}
 	runCLI(t, cli, home, "restart", "configured")
+	runCLI(t, cli, home, "stop", "configured", "--timeout", "5s")
+	output = runCLI(t, cli, home, "start", "configured", "--json")
+	var startedAgain model.State
+	if err := json.Unmarshal([]byte(output), &startedAgain); err != nil || startedAgain.ID != "configured" ||
+		effectiveStatus(startedAgain) != model.StatusRunning {
+		t.Fatalf("start existing job JSON = %q, %v", output, err)
+	}
+	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
+		t.Fatalf("start existing job did not reuse saved configuration: %+v", spec)
+	}
 }
 
 func TestConfigStartRejectsMixedOptions(t *testing.T) {

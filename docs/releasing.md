@@ -3,8 +3,9 @@
 ## 发布流程
 
 GoReleaser 2.20.6 构建 Windows AMD64/ARM64（CGO 关闭），注入版本、提交和构建时间，
-分别打包 ZIP 并生成 SHA256。ZIP 包含 EXE、中英文 README、MIT 许可证及 YAML
-依赖的许可证和声明。Scoop 和 WinGet 的文件保留，但本次发布不启用这两个渠道。
+分别打包带版本号的 ZIP 并生成带版本号的 SHA256 文件。ZIP 包含 EXE、中英文 README、
+MIT 许可证及 YAML 依赖的许可证和声明。Scoop 和 WinGet 的文件保留，但本次发布不启用
+这两个渠道。
 
 先将变更提交、推送到 `dev`。该分支的 push 和指向 `main` 的 PR 会执行 Windows
 测试、`go vet`、GoReleaser 检查和 snapshot 归档验证，不创建标签或 Release。
@@ -62,7 +63,7 @@ goreleaser release --snapshot --clean
 ```
 
 Snapshot 不创建远程 Release；`--clean` 会清空本地 `dist`，不要把需要保留的
-文件放在那里。与 `dist\checksums.txt` 比较哈希，并检查两个 ZIP 内容及 EXE。
+文件放在那里。与 `dist\checksums_<version>.txt` 比较哈希，并检查两个 ZIP 内容及 EXE。
 
 ## Scoop
 

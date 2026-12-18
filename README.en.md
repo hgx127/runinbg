@@ -40,8 +40,8 @@ use WinSW; see [Windows services](#windows-services).**
 ### Manual installation
 
 Choose a release from [GitHub Releases](https://github.com/hgx127/runinbg/releases):
-download `runinbg_windows_amd64.zip` for AMD64/x64 or
-`runinbg_windows_arm64.zip` for ARM64. There may be no downloadable version
+download `runinbg_<version>_windows_amd64.zip` for AMD64/x64 or
+`runinbg_<version>_windows_arm64.zip` for ARM64. There may be no downloadable version
 before the first release.
 
 In PowerShell, run `Get-CimInstance Win32_ComputerSystem | Select-Object SystemType`
@@ -54,8 +54,9 @@ verify the installation. The package does not require Go or Python. The
 `.\bin\runinbg.exe` paths below refer to a source build; replace them with
 `runinbg` after adding it to PATH.
 
-`checksums.txt` contains the SHA256 of each ZIP. For example, compare it with
-`Get-FileHash .\runinbg_windows_amd64.zip -Algorithm SHA256` in PowerShell.
+`checksums_<version>.txt` contains the SHA256 of each ZIP. For version `1.2.3`, for
+example, compare it with `Get-FileHash .\runinbg_1.2.3_windows_amd64.zip -Algorithm SHA256`
+in PowerShell.
 
 ## Get started in 60 seconds
 
@@ -142,7 +143,12 @@ remaining arguments are passed unchanged and not parsed by `runinbg`.
 
 ```text
 runinbg.exe start <job-name> [options] <program> [arguments...]
+runinbg.exe start <registered-job-name> [--json]
 ```
+
+For a registered job that is not running, `start` reuses its most recently applied
+saved configuration. It does not launch an already active job; use `restart` to
+stop and launch it again. A new job still requires a program or `--conf`.
 
 Available options:
 
@@ -218,6 +224,9 @@ Ordinary `restart <job-name>` uses the most recently applied configuration and
 does not read the file. `restart <job-name> --conf` rereads the originally
 specified file; a read or validation failure does not stop a running job. Jobs
 started directly without a configuration path do not support `restart --conf`.
+For a stopped or exited registered job, `start <job-name>` also launches it from
+the saved configuration; if it is still active, `start` directs you to use
+`restart`.
 After a successful reload, ordinary restart uses the new configuration. If the
 new process fails to start after stopping, an error is reported and the previous
 successful configuration is retained where possible for retry. A termination

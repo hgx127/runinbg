@@ -20,9 +20,10 @@ if ([string]::IsNullOrWhiteSpace($Publisher) -or [string]::IsNullOrWhiteSpace($L
 }
 $version = $Tag.Substring(1)
 $hashes = @{}
-$lines = Get-Content -LiteralPath (Join-Path $AssetsDirectory 'checksums.txt')
+$checksumFile = "checksums_$version.txt"
+$lines = Get-Content -LiteralPath (Join-Path $AssetsDirectory $checksumFile)
 foreach ($arch in @('amd64', 'arm64')) {
-    $name = "runinbg_windows_$arch.zip"
+    $name = "runinbg_${version}_windows_$arch.zip"
     $matchesForFile = @($lines | Where-Object { $_ -match "^[a-fA-F0-9]{64}\s+\*?$([regex]::Escape($name))$" })
     if ($matchesForFile.Count -ne 1) { throw "Expected one SHA256 entry for $name." }
     $expected = $matchesForFile[0].Substring(0, 64)
@@ -69,10 +70,10 @@ NestedInstallerFiles:
     PortableCommandAlias: runinbg
 Installers:
   - Architecture: x64
-    InstallerUrl: $baseUrl/runinbg_windows_amd64.zip
+    InstallerUrl: $baseUrl/runinbg_${version}_windows_amd64.zip
     InstallerSha256: $($hashes['amd64'])
   - Architecture: arm64
-    InstallerUrl: $baseUrl/runinbg_windows_arm64.zip
+    InstallerUrl: $baseUrl/runinbg_${version}_windows_arm64.zip
     InstallerSha256: $($hashes['arm64'])
 ManifestType: installer
 ManifestVersion: 1.12.0

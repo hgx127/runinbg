@@ -28,8 +28,8 @@
 ### 手动安装
 
 在 [GitHub Releases](https://github.com/hgx127/runinbg/releases) 页面选择正式版本：
-AMD64/x64 下载 `runinbg_windows_amd64.zip`，ARM64 下载
-`runinbg_windows_arm64.zip`。首次发布前该页面可能没有可下载版本。
+AMD64/x64 下载 `runinbg_<版本>_windows_amd64.zip`，ARM64 下载
+`runinbg_<版本>_windows_arm64.zip`。首次发布前该页面可能没有可下载版本。
 在 PowerShell 中运行 `Get-CimInstance Win32_ComputerSystem | Select-Object SystemType`
 可查看系统类型；Windows 设置中的“系统 → 关于 → 系统类型”也会显示架构。
 
@@ -38,8 +38,9 @@ AMD64/x64 下载 `runinbg_windows_amd64.zip`，ARM64 下载
 Go 或 Python。以下使用说明里的 `.\bin\runinbg.exe` 是从源码构建时的路径；
 加入 PATH 后可替换为 `runinbg`。
 
-`checksums.txt` 包含每个 ZIP 的 SHA256，可在 PowerShell 中使用
-`Get-FileHash .\runinbg_windows_amd64.zip -Algorithm SHA256` 核对。
+`checksums_<版本>.txt` 包含每个 ZIP 的 SHA256。例如，选择版本 `1.2.3` 时，可在
+PowerShell 中使用 `Get-FileHash .\runinbg_1.2.3_windows_amd64.zip -Algorithm SHA256`
+核对。
 
 ## 60 秒上手
 
@@ -128,7 +129,11 @@ Python，不会被 `runinbg` 解析。
 
 ```text
 runinbg.exe start <作业名> [选项] <目标程序> [参数...]
+runinbg.exe start <已注册作业名> [--json]
 ```
+
+对已注册且未运行的作业，`start` 会使用最近一次成功应用的保存配置；活动作业不会重复启动，
+需要停止并重启时请使用 `restart`。启动新作业仍需指定目标程序或 `--conf`。
 
 可用选项：
 
@@ -261,6 +266,9 @@ PATH 查找。`args` 原样传给目标程序，不进行路径改写或变量�
 ```powershell
 .\bin\runinbg.exe restart ping-demo
 ```
+
+如果作业已停止或已退出，也可以用 `start ping-demo` 按保存配置重新启动；如果作业仍在运行，
+`start` 会提示使用 `restart`。
 
 删除只移除已经退出作业的记录和日志；活动作业需要先停止：
 
