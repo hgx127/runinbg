@@ -256,6 +256,39 @@ func TestStopTerminatesCompleteProcessTree(t *testing.T) {
 	})
 }
 
+func TestChildInheritsHiddenConsole(t *testing.T) {
+	requireBreakawayHost(t)
+	_, cli, helper := testBinaries(t)
+	home := t.TempDir()
+	record := filepath.Join(home, "console.json")
+	runCLI(t, cli, home, "start", "console-tree", helper, "console-tree", "--record", record)
+	t.Cleanup(func() { _ = runCLIBestEffort(cli, home, "stop", "console-tree", "--timeout", "3s") })
+	eventually(t, 5*time.Second, func() bool {
+		_, err := os.Stat(record)
+		return err == nil
+	})
+	data, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Processes []uint32 `json:"processes"`
+		Visible   bool     `json:"visible"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	targetPID := loadTestState(t, home, "console-tree").Target.PID
+	hasParent := false
+	for _, pid := range report.Processes {
+		hasParent = hasParent || pid == targetPID
+	}
+	if !hasParent || report.Visible {
+		t.Fatalf("child did not inherit target's hidden console: target=%d report=%+v", targetPID, report)
+	}
+	runCLI(t, cli, home, "stop", "console-tree", "--timeout", "5s")
+}
+
 func TestStartupFailureIsNotRegistered(t *testing.T) {
 	requireBreakawayHost(t)
 	_, cli, helper := testBinaries(t)

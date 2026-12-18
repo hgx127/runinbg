@@ -16,7 +16,6 @@ import (
 
 const (
 	createSuspended        = 0x00000004
-	detachedProcess        = 0x00000008
 	createNewProcessGroup  = 0x00000200
 	createUnicodeEnv       = 0x00000400
 	createNoWindow         = 0x08000000
@@ -261,7 +260,8 @@ func StartDetached(options StartOptions, suspended bool) (*Process, error) {
 	}
 	security := &syscall.SecurityAttributes{Length: uint32(unsafe.Sizeof(syscall.SecurityAttributes{}))}
 	processInfo := &syscall.ProcessInformation{}
-	flags := uint32(createNewProcessGroup | createUnicodeEnv | createNoWindow | detachedProcess | extendedStartupInfo)
+	// DETACHED_PROCESS would override CREATE_NO_WINDOW, leaving descendants to allocate a visible console.
+	flags := uint32(createNewProcessGroup | createUnicodeEnv | createNoWindow | extendedStartupInfo)
 	if suspended {
 		flags |= createSuspended
 	}

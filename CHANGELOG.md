@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1
+
+- Prevent normally spawned console descendants from opening a terminal window.
+
 ## v0.1.0
 
 - Manage detached Windows command-line jobs: start, list, inspect, follow logs,
