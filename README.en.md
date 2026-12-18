@@ -9,6 +9,9 @@ PowerShell 7, and Git Bash.
 Each background program is managed as a job with its own name, status, startup
 configuration, and logs. You can start, inspect, stop, restart, and delete jobs.
 
+Console programs and their ordinary child processes use a hidden console.
+Programs that explicitly create a new console or GUI window can still show one.
+
 This project is distributed under the [MIT license](LICENSE).
 
 It addresses common Windows command-line background-process problems:
