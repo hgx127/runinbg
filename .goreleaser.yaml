@@ -20,7 +20,7 @@ builds:
 archives:
   - formats:
       - zip
-    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
       - README.en.md
@@ -29,7 +29,7 @@ archives:
         dst: third_party/go-yaml
 
 checksum:
-  name_template: checksums.txt
+  name_template: "checksums_{{ .Version }}.txt"
   algorithm: sha256
 
 release:

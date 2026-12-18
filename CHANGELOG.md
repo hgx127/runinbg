@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.2
+
+- Start stopped registered jobs using their saved configuration without specifying a program.
+- Include the release version in archive and checksum filenames.
+
 ## v0.1.1
 
 - Prevent normally spawned console descendants from opening a terminal window.

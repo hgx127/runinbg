@@ -120,7 +120,7 @@ jobs:
         run: |
           $assets = Join-Path $env:RUNNER_TEMP 'release-assets'
           New-Item -ItemType Directory -Path $assets | Out-Null
-          gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir $assets
+          gh release download $env:TAG --pattern 'runinbg_*_windows_*.zip' --pattern 'checksums_*.txt' --dir $assets
           if ($LASTEXITCODE -ne 0) { throw 'Failed to download draft assets.' }
           $commit = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Failed to determine the source commit.' }
@@ -152,7 +152,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\release-assets" | Out-Null
-          gh release download $env:TAG --pattern 'runinbg_windows_*.zip' --pattern 'checksums.txt' --dir "$env:RUNNER_TEMP\release-assets"
+          gh release download $env:TAG --pattern 'runinbg_*_windows_*.zip' --pattern 'checksums_*.txt' --dir "$env:RUNNER_TEMP\release-assets"
           if ($LASTEXITCODE -ne 0) { throw 'Failed to download published release assets.' }
       - name: Generate and validate manifests
         shell: pwsh

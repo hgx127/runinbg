@@ -29,6 +29,7 @@ const usage = `runinbg - reliable Windows detached job manager
 Usage:
   runinbg start <job-id> [options] <program> [args...]
   runinbg start <job-id> --conf <file> [--json]
+  runinbg start <job-id> [--json] (use a registered job's saved configuration)
   runinbg list [--json]
   runinbg status <job-id> [--json]
   runinbg logs <job-id> [--stream stdout|stderr] [--lines N] [--follow]
@@ -204,19 +205,52 @@ func runStart(args []string) error {
 		return err
 	}
 	defer lock.Release()
-	paths, err = prepareJobLocked(store, id, false)
-	if err != nil {
-		return err
-	}
-	spec, err := makeSpec(id, command, *cwd, *stdout, *stderr, env, paths)
-	if err != nil {
-		if cleanupErr := store.Delete(id); cleanupErr != nil {
-			return fmt.Errorf("%w; clean up job directory: %v", err, cleanupErr)
+	var spec model.Spec
+	removeOnFailure := true
+	if len(command) == 0 && configPath == "" {
+		var conflict string
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "json" {
+				conflict = f.Name
+			}
+		})
+		if conflict != "" {
+			return fmt.Errorf("starting a registered job uses its saved configuration; --%s requires a target program", conflict)
 		}
-		return err
+		var oldState model.State
+		spec, oldState, paths, err = store.Load(id)
+		if err != nil {
+			if _, statErr := os.Stat(paths.Spec); errors.Is(statErr, os.ErrNotExist) {
+				return errors.New("start requires a target program or an existing registered job")
+			}
+			return err
+		}
+		status := effectiveStatus(oldState)
+		if isActive(status) {
+			return fmt.Errorf("job %q is %s; use restart to restart it", id, status)
+		}
+		if strings.TrimSpace(spec.Program) == "" {
+			return fmt.Errorf("registered job %q has no saved program", id)
+		}
+		if err := refreshSpecIdentity(&spec); err != nil {
+			return err
+		}
+		removeOnFailure = false
+	} else {
+		paths, err = prepareJobLocked(store, id, false)
+		if err != nil {
+			return err
+		}
+		spec, err = makeSpec(id, command, *cwd, *stdout, *stderr, env, paths)
+		if err != nil {
+			if cleanupErr := store.Delete(id); cleanupErr != nil {
+				return fmt.Errorf("%w; clean up job directory: %v", err, cleanupErr)
+			}
+			return err
+		}
+		spec.ConfigFile = config.path
 	}
-	spec.ConfigFile = config.path
-	st, err := launchSpecLocked(store, paths, spec, true, nil)
+	st, err := launchSpecLocked(store, paths, spec, removeOnFailure, nil)
 	if err != nil {
 		return err
 	}
@@ -230,6 +264,22 @@ func runStart(args []string) error {
 		fmt.Printf("started job %s (pid %d, target pid %d)\n", st.ID, st.Supervisor.PID, st.Target.PID)
 	}
 	fmt.Printf("stdout: %s\nstderr: %s\n", spec.Stdout, spec.Stderr)
+	return nil
+}
+
+func refreshSpecIdentity(spec *model.Spec) error {
+	token, err := randomToken()
+	if err != nil {
+		return err
+	}
+	instance, err := randomToken()
+	if err != nil {
+		return err
+	}
+	spec.Token = token
+	spec.InstanceID = instance
+	spec.JobName = `Local\runinbg-job-` + instance[:16]
+	spec.CreatedAt = model.Now()
 	return nil
 }
 
@@ -790,18 +840,9 @@ func runRestart(args []string) error {
 		}
 	}
 	if !reload {
-		token, err := randomToken()
-		if err != nil {
+		if err := refreshSpecIdentity(&spec); err != nil {
 			return err
 		}
-		instance, err := randomToken()
-		if err != nil {
-			return err
-		}
-		spec.Token = token
-		spec.InstanceID = instance
-		spec.JobName = `Local\runinbg-job-` + instance[:16]
-		spec.CreatedAt = model.Now()
 	}
 	var restore *model.Spec
 	if reload {
@@ -1196,7 +1237,7 @@ func splitStartArgs(args []string) (options, command []string, err error) {
 	if hasConfig {
 		return args, nil, nil
 	}
-	return nil, nil, errors.New("start requires a target program")
+	return nil, nil, nil
 }
 
 func printJSON(value any) error {

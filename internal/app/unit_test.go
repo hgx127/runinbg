@@ -130,6 +130,10 @@ func TestReadJobConfigValidation(t *testing.T) {
 }
 
 func TestConfigStartArguments(t *testing.T) {
+	options, command, err := splitStartArgs(nil)
+	if err != nil || len(options) != 0 || len(command) != 0 {
+		t.Fatalf("splitStartArgs(nil) = %q, %q, %v", options, command, err)
+	}
 	for _, args := range [][]string{
 		{"--conf", "job.yaml"},
 		{"--json", "--conf=job.yaml"},
@@ -139,7 +143,7 @@ func TestConfigStartArguments(t *testing.T) {
 			t.Fatalf("splitStartArgs(%q) = %q, %q, %v", args, options, command, err)
 		}
 	}
-	_, command, err := splitStartArgs([]string{"worker.exe", "--conf", "target.yaml"})
+	_, command, err = splitStartArgs([]string{"worker.exe", "--conf", "target.yaml"})
 	if err != nil || strings.Join(command, "|") != "worker.exe|--conf|target.yaml" {
 		t.Fatalf("target arguments = %q, %v", command, err)
 	}

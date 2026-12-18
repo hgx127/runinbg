@@ -7,12 +7,12 @@ $generator = Join-Path $PSScriptRoot 'new-winget-manifests.ps1'
 try {
     New-Item -ItemType Directory -Path $assets | Out-Null
     $checksums = foreach ($arch in @('amd64', 'arm64')) {
-        $name = "runinbg_windows_$arch.zip"
+        $name = "runinbg_1.2.3_windows_$arch.zip"
         $file = Join-Path $assets $name
         [IO.File]::WriteAllText($file, "fixture-$arch")
         "$((Get-FileHash $file -Algorithm SHA256).Hash)  $name"
     }
-    Set-Content -LiteralPath (Join-Path $assets 'checksums.txt') -Value $checksums
+    Set-Content -LiteralPath (Join-Path $assets 'checksums_1.2.3.txt') -Value $checksums
     $params = @{
         Tag = 'v1.2.3'
         PackageIdentifier = 'Example.Runinbg'
@@ -23,7 +23,7 @@ try {
     }
     & $generator @params
     $installer = Get-Content -Raw (Join-Path $output 'Example.Runinbg.installer.yaml')
-    foreach ($value in @('Architecture: x64', 'Architecture: arm64', 'PortableCommandAlias: runinbg', 'releases/download/v1.2.3/runinbg_windows_amd64.zip', 'releases/download/v1.2.3/runinbg_windows_arm64.zip')) {
+    foreach ($value in @('Architecture: x64', 'Architecture: arm64', 'PortableCommandAlias: runinbg', 'releases/download/v1.2.3/runinbg_1.2.3_windows_amd64.zip', 'releases/download/v1.2.3/runinbg_1.2.3_windows_arm64.zip')) {
         if (-not $installer.Contains($value)) { throw "Missing $value in installer manifest." }
     }
     foreach ($line in $checksums) {
@@ -35,7 +35,7 @@ try {
     } catch {
         if ($_.Exception.Message -notmatch 'stable vMAJOR') { throw }
     }
-    [IO.File]::AppendAllText((Join-Path $assets 'runinbg_windows_amd64.zip'), 'tampered')
+    [IO.File]::AppendAllText((Join-Path $assets 'runinbg_1.2.3_windows_amd64.zip'), 'tampered')
     try {
         & $generator @params
         throw 'Invalid checksum was accepted.'
