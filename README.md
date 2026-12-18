@@ -42,6 +42,18 @@ Go 或 Python。以下使用说明里的 `.\bin\runinbg.exe` 是从源码构建�
 PowerShell 中使用 `Get-FileHash .\runinbg_1.2.3_windows_amd64.zip -Algorithm SHA256`
 核对。
 
+### Scoop 安装
+
+添加公开 bucket 并安装：
+
+```powershell
+scoop bucket add runinbg https://github.com/hgx127/runinbg-scoop-bucket
+scoop install runinbg/runinbg
+```
+
+卸载命令为 `scoop uninstall runinbg`。作业状态和日志位于 Scoop 安装目录之外，
+卸载不会删除 `%LOCALAPPDATA%\runinbg` 或 `RUNINBG_HOME` 中的数据。
+
 ## 60 秒上手
 
 以持续输出的 `ping.exe` 为例。

@@ -60,6 +60,7 @@ go vet ./...
 goreleaser check
 goreleaser release --snapshot --clean
 .\scripts\check-release-assets.ps1 -AssetsDirectory .\dist
+.\scripts\test-scoop-manifest.ps1
 ```
 
 Snapshot 不创建远程 Release；`--clean` 会清空本地 `dist`，不要把需要保留的
@@ -67,26 +68,38 @@ Snapshot 不创建远程 Release；`--clean` 会清空本地 `dist`，不要把�
 
 ## Scoop
 
-目前未启用，也没有实际 bucket。将来启用时，创建独立 bucket 仓库，将
-[`runinbg.json.template`](../packaging/scoop/runinbg.json.template) 复制为其
-`bucket/runinbg.json`：用版本号（不含 `v`）和已发布 ZIP 的 SHA256 替换
-三个占位符，核对 URL、安装及卸载。将
-[`excavator.yml.template`](../packaging/scoop/excavator.yml.template) 复制到该
-bucket 的 `.github/workflows/excavator.yml`。这是 Scoop 官方 BucketTemplate 的
-定时更新方式，四小时检查一次稳定 Release，也可手动触发；在 bucket 自身使用
-`GITHUB_TOKEN` 的 `contents: write`，不需要向本仓库配置跨仓库 PAT。需允许
-Actions 在 bucket 写入，并检查工作流结果；更新并不等于验证安装成功。
+Scoop is distributed through the public
+[`hgx127/runinbg-scoop-bucket`](https://github.com/hgx127/runinbg-scoop-bucket)
+repository. The initial `bucket/runinbg.json` is generated from the published
+version and checksums with `scripts/new-scoop-manifest.ps1`. The template is
+[`packaging/scoop/runinbg.json.template`](../packaging/scoop/runinbg.json.template);
+its versioned archive and checksum names must match the GoReleaser assets.
 
-真实 bucket 创建、首版清单验证后，用户可以执行：
+For example, download the `v0.1.2` assets and generate the initial manifest:
 
 ```powershell
-scoop bucket add runinbg <实际的bucket仓库URL>
-scoop install runinbg/runinbg
+git clone https://github.com/hgx127/runinbg-scoop-bucket ..\runinbg-scoop-bucket
+New-Item -ItemType Directory -Force .\scoop-assets | Out-Null
+gh release download v0.1.2 --repo hgx127/runinbg `
+  --pattern 'runinbg_0.1.2_windows_*.zip' `
+  --pattern 'checksums_0.1.2.txt' `
+  --dir .\scoop-assets
+.\scripts\new-scoop-manifest.ps1 -Version 0.1.2 `
+  -AssetsDirectory .\scoop-assets `
+  -OutputPath ..\runinbg-scoop-bucket\bucket\runinbg.json
 ```
 
-模板没有卸载钩子或 `persist` 指向作业数据。运行状态默认位于
-`%LOCALAPPDATA%\runinbg` 或 `RUNINBG_HOME`，不在 Scoop 安装目录；仍需在真实
-Scoop 环境验证安装、更新、卸载不会影响数据。
+The bucket repo also contains
+[`packaging/scoop/excavator.yml.template`](../packaging/scoop/excavator.yml.template)
+as `.github/workflows/excavator.yml`. Excavator checks for GitHub releases every
+four hours and can also be run manually. Its workflow uses the bucket's
+`GITHUB_TOKEN` with `contents: write`; do not add a PAT. Ensure the repository
+allows Actions write access and confirm the workflow updates the manifest.
+
+The manifest has no uninstall hook or `persist` entry for job data. Job state
+normally lives under `%LOCALAPPDATA%\runinbg` or `RUNINBG_HOME`, outside the
+Scoop install directory. Test install and uninstall on Windows to confirm data
+survives. An end-to-end upgrade requires a newer release than the current `v0.1.2`.
 
 ## WinGet
 

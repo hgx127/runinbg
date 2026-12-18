@@ -5,11 +5,11 @@
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/hgx127/runinbg/releases/download/v<VERSION>/runinbg_windows_amd64.zip",
+            "url": "https://github.com/hgx127/runinbg/releases/download/v<VERSION>/runinbg_<VERSION>_windows_amd64.zip",
             "hash": "<AMD64_SHA256>"
         },
         "arm64": {
-            "url": "https://github.com/hgx127/runinbg/releases/download/v<VERSION>/runinbg_windows_arm64.zip",
+            "url": "https://github.com/hgx127/runinbg/releases/download/v<VERSION>/runinbg_<VERSION>_windows_arm64.zip",
             "hash": "<ARM64_SHA256>"
         }
     },
@@ -18,14 +18,14 @@
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/hgx127/runinbg/releases/download/v$version/runinbg_windows_amd64.zip"
+                "url": "https://github.com/hgx127/runinbg/releases/download/v$version/runinbg_$version_windows_amd64.zip"
             },
             "arm64": {
-                "url": "https://github.com/hgx127/runinbg/releases/download/v$version/runinbg_windows_arm64.zip"
+                "url": "https://github.com/hgx127/runinbg/releases/download/v$version/runinbg_$version_windows_arm64.zip"
             }
         },
         "hash": {
-            "url": "$baseurl/checksums.txt"
+            "url": "$baseurl/checksums_$version.txt"
         }
     }
 }

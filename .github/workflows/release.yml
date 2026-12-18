@@ -43,6 +43,9 @@ jobs:
         run: go mod download
       - name: Test
         run: go test -p=1 ./...
+      - name: Test Scoop manifest generation
+        shell: pwsh
+        run: ./scripts/test-scoop-manifest.ps1
       - name: Vet
         run: go vet ./...
       - name: Check GoReleaser configuration

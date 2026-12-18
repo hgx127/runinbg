@@ -58,6 +58,19 @@ verify the installation. The package does not require Go or Python. The
 example, compare it with `Get-FileHash .\runinbg_1.2.3_windows_amd64.zip -Algorithm SHA256`
 in PowerShell.
 
+### Install with Scoop
+
+Add the public bucket and install:
+
+```powershell
+scoop bucket add runinbg https://github.com/hgx127/runinbg-scoop-bucket
+scoop install runinbg/runinbg
+```
+
+Uninstall with `scoop uninstall runinbg`. Job state and logs are outside the
+Scoop installation directory, so uninstall leaves data in `%LOCALAPPDATA%\runinbg`
+or `RUNINBG_HOME` untouched.
+
 ## Get started in 60 seconds
 
 The following example uses `ping.exe` for continuous output.
