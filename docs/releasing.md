@@ -4,8 +4,7 @@
 
 GoReleaser 2.20.6 构建 Windows AMD64/ARM64（CGO 关闭），注入版本、提交和构建时间，
 分别打包带版本号的 ZIP 并生成带版本号的 SHA256 文件。ZIP 包含 EXE、中英文 README、
-MIT 许可证及 YAML 依赖的许可证和声明。Scoop 和 WinGet 的文件保留，但本次发布不启用
-这两个渠道。
+MIT 许可证及 YAML 依赖的许可证和声明。Scoop 是当前支持的软件包管理器发布渠道。
 
 先将变更提交、推送到 `dev`。该分支的 push 和指向 `main` 的 PR 会执行 Windows
 测试、`go vet`、GoReleaser 检查和 snapshot 归档验证，不创建标签或 Release。
@@ -101,29 +100,9 @@ normally lives under `%LOCALAPPDATA%\runinbg` or `RUNINBG_HOME`, outside the
 Scoop install directory. Test install and uninstall on Windows to confirm data
 survives. An end-to-end upgrade requires a newer release than the current `v0.1.2`.
 
-## WinGet
-
-PackageIdentifier 为 `mksense.runinbg`，发布者暂按标识前缀填写为 `mksense`，
-许可证为 `MIT`；尚未提交社区仓库。清单生成脚本、测试和工作流 job 保留，
-但当前工作流禁用该 job，也不运行清单生成测试。将来启用前需重新验证现行
-WinGet schema、工具和发布步骤。
-
-如果需要为已有版本重新生成，可在 PowerShell 7 中下载该版本资产，手动运行
-`scripts/new-winget-manifests.ps1`（参数见脚本），然后执行
-`winget validate --manifest <生成目录>`。启用该 job 后 CI 需要可用的
-`winget` 命令，若 runner 不提供它，生成 job 会失败，需先修复环境。
-
-首次提交前须检查 ZIP portable 安装、别名、升级和卸载，按
-[微软提交指南](https://learn.microsoft.com/windows/package-manager/package/repository)
-将清单提交到 `microsoft/winget-pkgs` 并等待审核。此工作流不自动提交 PR，
-也不表示包已收录。现有包后续可使用微软
-[wingetcreate update](https://github.com/microsoft/winget-create/blob/main/doc/update.md)
-生成更新 PR；如自动提交，使用仅限目标 fork 的 GitHub App 或 fine-grained PAT，
-并单独确认 PR 实际创建与审核状态。不要在仓库提交凭据。
-
 ## 维护
 
-- 调整架构：修改 `.goreleaser.yaml` 的 `goarch`，同步归档、Scoop 和 WinGet
+- 调整架构：修改 `.goreleaser.yaml` 的 `goarch`，同步归档和 Scoop
   映射及验证；交叉编译成功不等于实际设备运行通过。
 - 更新 Go：核对 `go.mod` 的最低版本、README 与 Actions 使用的 Go 版本，
   在 Windows 运行测试。
