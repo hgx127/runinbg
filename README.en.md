@@ -159,8 +159,9 @@ runinbg.exe start <job-name> [options] <program> [arguments...]
 runinbg.exe start <registered-job-name> [--json]
 ```
 
-For a registered job that is not running, `start` reuses its most recently applied
-saved configuration. It does not launch an already active job; use `restart` to
+For a registered job that is not running, `start` rereads the job's configuration
+file when one exists and otherwise reuses its most recently applied saved
+configuration. It does not launch an already active job; use `restart` to
 stop and launch it again. A new job still requires a program or `--conf`.
 
 Available options:
@@ -233,17 +234,15 @@ is performed once and does not support nested expressions. `$$` escapes `$`:
 Expanded values are stored in the job configuration for restart; do not put
 secrets in the configuration or environment.
 
-Ordinary `restart <job-name>` uses the most recently applied configuration and
-does not read the file. `restart <job-name> --conf` rereads the originally
-specified file; a read or validation failure does not stop a running job. Jobs
-started directly without a configuration path do not support `restart --conf`.
-For a stopped or exited registered job, `start <job-name>` also launches it from
-the saved configuration; if it is still active, `start` directs you to use
-`restart`.
-After a successful reload, ordinary restart uses the new configuration. If the
-new process fails to start after stopping, an error is reported and the previous
-successful configuration is retained where possible for retry. A termination
-or rollback failure reports that manual inspection is needed.
+`restart <job-name>` rereads the configuration file originally specified for
+the job on every restart; a read or validation failure does not stop a running
+job. Jobs started directly without a configuration file reuse their most
+recently applied saved configuration instead. For a stopped or exited
+registered job, `start <job-name>` also relaunches it from the latest
+configuration; if it is still active, `start` directs you to use `restart`.
+If the new process fails to start after stopping, an error is reported and the
+previous successful configuration is retained where possible for retry. A
+termination or rollback failure reports that manual inspection is needed.
 
 ### List jobs
 
@@ -301,7 +300,9 @@ exited, and stopping it again is not an error.
 
 ### Restart and delete
 
-Restart reuses the saved program, arguments, working directory, and environment:
+Restart rereads the job's most recently specified configuration file when one
+exists, and otherwise reuses the saved program, arguments, working directory,
+and environment:
 
 ```powershell
 .\bin\runinbg.exe restart ping-demo
@@ -448,7 +449,9 @@ The default state directory is:
 %LOCALAPPDATA%\runinbg\
 ```
 
-Each job stores its own state, events, stdout, stderr, and supervisor log. Set
+Each job stores its own state, events, stdout, stderr, and supervisor log.
+stdout and stderr are overwritten on every start or restart so they do not
+grow without bound across runs; the supervisor log keeps appending. Set
 `RUNINBG_HOME` to use a different state directory.
 
 PowerShell:

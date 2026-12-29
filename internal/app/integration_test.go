@@ -119,16 +119,16 @@ func TestConfigStartAndRestart(t *testing.T) {
 	})
 	t.Setenv("RUNINBG_INTEGRATION_MODE", "second")
 	writeConfig("", "second")
-	runCLI(t, cli, home, "restart", "configured", "--conf", "--timeout", "5s")
+	runCLI(t, cli, home, "restart", "configured", "--timeout", "5s")
 	spec = loadSpec()
 	if spec.Env["MODE"] != "second" || spec.Args[len(spec.Args)-1] != "second" {
-		t.Fatalf("reloaded spec = %+v", spec)
+		t.Fatalf("restart did not reload the latest config: %+v", spec)
 	}
 	if err := os.WriteFile(configPath, []byte("unknown: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := loadTestState(t, home, "configured")
-	cmd := exec.Command(cli, "restart", "configured", "--conf")
+	cmd := exec.Command(cli, "restart", "configured")
 	cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
 	if output, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("invalid reload succeeded: %s", output)
@@ -137,12 +137,8 @@ func TestConfigStartAndRestart(t *testing.T) {
 	if after.InstanceID != before.InstanceID || effectiveStatus(after) != model.StatusRunning {
 		t.Fatalf("invalid reload changed running job: before=%+v after=%+v", before, after)
 	}
-	runCLI(t, cli, home, "restart", "configured")
-	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
-		t.Fatalf("ordinary restart did not retain latest config: %+v", spec)
-	}
 	writeConfig("fail", "")
-	cmd = exec.Command(cli, "restart", "configured", "--conf")
+	cmd = exec.Command(cli, "restart", "configured")
 	cmd.Env = append(os.Environ(), "RUNINBG_HOME="+home)
 	if output, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(output), "code 7") {
 		t.Fatalf("failed reload error=%v output=%s", err, output)
@@ -150,16 +146,16 @@ func TestConfigStartAndRestart(t *testing.T) {
 	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
 		t.Fatalf("failed reload lost previous config: %+v", spec)
 	}
-	runCLI(t, cli, home, "restart", "configured")
-	runCLI(t, cli, home, "stop", "configured", "--timeout", "5s")
+	t.Setenv("RUNINBG_INTEGRATION_MODE", "third")
+	writeConfig("", "third")
 	output = runCLI(t, cli, home, "start", "configured", "--json")
 	var startedAgain model.State
 	if err := json.Unmarshal([]byte(output), &startedAgain); err != nil || startedAgain.ID != "configured" ||
 		effectiveStatus(startedAgain) != model.StatusRunning {
 		t.Fatalf("start existing job JSON = %q, %v", output, err)
 	}
-	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "second" || spec.Env["MODE"] != "second" {
-		t.Fatalf("start existing job did not reuse saved configuration: %+v", spec)
+	if spec := loadSpec(); spec.Args[len(spec.Args)-1] != "third" || spec.Env["MODE"] != "third" {
+		t.Fatalf("start existing job did not reload the latest config: %+v", spec)
 	}
 }
 

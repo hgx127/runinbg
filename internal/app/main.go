@@ -29,12 +29,12 @@ const usage = `runinbg - reliable Windows detached job manager
 Usage:
   runinbg start <job-id> [options] <program> [args...]
   runinbg start <job-id> --conf <file> [--json]
-  runinbg start <job-id> [--json] (use a registered job's saved configuration)
+  runinbg start <job-id> [--json] (relaunch a registered job, reloading its config file if any)
   runinbg list [--json]
   runinbg status <job-id> [--json]
   runinbg logs <job-id> [--stream stdout|stderr] [--lines N] [--follow]
   runinbg stop <job-id> [--timeout 10s]
-  runinbg restart <job-id> [--timeout 10s] [--conf]
+  runinbg restart <job-id> [--timeout 10s]
   runinbg delete <job-id>
   runinbg version
 
@@ -229,11 +229,24 @@ func runStart(args []string) error {
 		if isActive(status) {
 			return fmt.Errorf("job %q is %s; use restart to restart it", id, status)
 		}
-		if strings.TrimSpace(spec.Program) == "" {
-			return fmt.Errorf("registered job %q has no saved program", id)
-		}
-		if err := refreshSpecIdentity(&spec); err != nil {
-			return err
+		if spec.ConfigFile != "" {
+			config, configErr := readJobConfig(spec.ConfigFile)
+			if configErr != nil {
+				return configErr
+			}
+			newSpec, makeErr := makeSpec(id, append([]string{config.program}, config.args...), config.cwd, config.stdout, config.stderr, config.env, paths)
+			if makeErr != nil {
+				return fmt.Errorf("validate config %q: %w", config.path, makeErr)
+			}
+			newSpec.ConfigFile = config.path
+			spec = newSpec
+		} else {
+			if strings.TrimSpace(spec.Program) == "" {
+				return fmt.Errorf("registered job %q has no saved program", id)
+			}
+			if err := refreshSpecIdentity(&spec); err != nil {
+				return err
+			}
 		}
 		removeOnFailure = false
 	} else {
@@ -798,7 +811,7 @@ func stopJobLocked(store *state.Store, id string, timeout time.Duration) error {
 }
 
 func runRestart(args []string) error {
-	id, timeout, reload, err := parseRestartArgs(args)
+	id, timeout, err := parseRestartArgs(args)
 	if err != nil {
 		return err
 	}
@@ -820,32 +833,32 @@ func runRestart(args []string) error {
 		return err
 	}
 	previous := spec
-	if reload {
-		if spec.ConfigFile == "" {
-			return fmt.Errorf("job %q has no saved config file", id)
+	reloaded := false
+	if spec.ConfigFile != "" {
+		config, configErr := readJobConfig(spec.ConfigFile)
+		if configErr != nil {
+			return configErr
 		}
-		config, err := readJobConfig(spec.ConfigFile)
-		if err != nil {
-			return err
+		newSpec, makeErr := makeSpec(id, append([]string{config.program}, config.args...), config.cwd, config.stdout, config.stderr, config.env, paths)
+		if makeErr != nil {
+			return fmt.Errorf("validate config %q: %w", config.path, makeErr)
 		}
-		spec, err = makeSpec(id, append([]string{config.program}, config.args...), config.cwd, config.stdout, config.stderr, config.env, paths)
-		if err != nil {
-			return fmt.Errorf("validate config %q: %w", config.path, err)
-		}
-		spec.ConfigFile = config.path
+		newSpec.ConfigFile = config.path
+		spec = newSpec
+		reloaded = true
 	}
 	if isActive(effectiveStatus(oldState)) {
 		if err := stopJobLocked(store, id, timeout); err != nil {
 			return err
 		}
 	}
-	if !reload {
+	if !reloaded {
 		if err := refreshSpecIdentity(&spec); err != nil {
 			return err
 		}
 	}
 	var restore *model.Spec
-	if reload {
+	if reloaded {
 		restore = &previous
 	}
 	st, err := launchSpecLocked(store, paths, spec, false, restore)
@@ -1075,24 +1088,23 @@ func parseLifecycleArgs(args []string, command string) (string, time.Duration, e
 	return id, *timeout, nil
 }
 
-func parseRestartArgs(args []string) (string, time.Duration, bool, error) {
+func parseRestartArgs(args []string) (string, time.Duration, error) {
 	if len(args) == 0 {
-		return "", 0, false, errors.New("restart requires a job id")
+		return "", 0, errors.New("restart requires a job id")
 	}
 	fs := flag.NewFlagSet("restart", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	timeout := fs.Duration("timeout", 10*time.Second, "")
-	reload := fs.Bool("conf", false, "")
 	if err := fs.Parse(args[1:]); err != nil {
-		return "", 0, false, err
+		return "", 0, err
 	}
 	if len(fs.Args()) != 0 {
-		return "", 0, false, fmt.Errorf("unexpected restart argument %q", fs.Args()[0])
+		return "", 0, fmt.Errorf("unexpected restart argument %q", fs.Args()[0])
 	}
 	if *timeout <= 0 {
-		return "", 0, false, errors.New("--timeout must be positive")
+		return "", 0, errors.New("--timeout must be positive")
 	}
-	return args[0], *timeout, *reload, nil
+	return args[0], *timeout, nil
 }
 
 func parseOneJobWithNoFlags(args []string, command string) (string, bool, error) {
@@ -1201,7 +1213,6 @@ func randomToken() (string, error) {
 }
 
 func splitStartArgs(args []string) (options, command []string, err error) {
-	hasConfig := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		name, isOption := strings.CutPrefix(arg, "--")
@@ -1217,9 +1228,6 @@ func splitStartArgs(args []string) (options, command []string, err error) {
 			switch name {
 			case "json":
 			case "cwd", "stdout", "stderr", "env", "conf":
-				if name == "conf" {
-					hasConfig = true
-				}
 				if !inline {
 					if i+1 >= len(args) {
 						return nil, nil, fmt.Errorf("start option %s requires a value", arg)
@@ -1234,10 +1242,7 @@ func splitStartArgs(args []string) (options, command []string, err error) {
 
 		return args[:i], args[i:], nil
 	}
-	if hasConfig {
-		return args, nil, nil
-	}
-	return nil, nil, nil
+	return args, nil, nil
 }
 
 func printJSON(value any) error {
