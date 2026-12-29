@@ -150,8 +150,11 @@ func TestConfigStartArguments(t *testing.T) {
 	if _, _, err := splitStartArgs([]string{"--conf"}); err == nil {
 		t.Fatal("accepted --conf without a path")
 	}
-	if _, _, _, err := parseRestartArgs([]string{"job", "--conf", "other.yaml"}); err == nil {
-		t.Fatal("accepted a new config path on restart")
+	if _, _, err := parseRestartArgs([]string{"job", "--conf", "other.yaml"}); err == nil {
+		t.Fatal("restart accepted a --conf flag after its removal")
+	}
+	if id, timeout, err := parseRestartArgs([]string{"job", "--timeout", "5s"}); err != nil || id != "job" || timeout != 5*time.Second {
+		t.Fatalf("parseRestartArgs(job --timeout 5s) = %q, %v, %v", id, timeout, err)
 	}
 }
 
@@ -179,7 +182,7 @@ func TestInvalidConfigReloadDoesNotStopJob(t *testing.T) {
 		if err := os.WriteFile(configPath, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := runRestart([]string{"running", "--conf"}); err == nil {
+		if err := runRestart([]string{"running"}); err == nil {
 			t.Fatalf("invalid reload unexpectedly succeeded: %q", contents)
 		}
 		gotSpec, gotState, _, err := store.Load("running")
@@ -187,12 +190,11 @@ func TestInvalidConfigReloadDoesNotStopJob(t *testing.T) {
 			t.Fatalf("invalid reload changed job: spec=%+v state=%+v error=%v", gotSpec, gotState, err)
 		}
 	}
-	spec.ConfigFile = ""
-	if err := state.WriteJSON(paths.Spec, &spec); err != nil {
+	if err := os.Remove(configPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := runRestart([]string{"running", "--conf"}); err == nil || !strings.Contains(err.Error(), "no saved config") {
-		t.Fatalf("reload without a saved config error = %v", err)
+	if err := runRestart([]string{"running"}); err == nil {
+		t.Fatal("restart without a readable config file unexpectedly succeeded")
 	}
 	gotSpec, gotState, _, err := store.Load("running")
 	if err != nil || !reflect.DeepEqual(gotSpec, spec) || !reflect.DeepEqual(gotState, running) {
@@ -252,7 +254,7 @@ func TestFailedConfigRestartRestoresPreviousSpec(t *testing.T) {
 	if err := state.WriteJSON(paths.State, &running); err != nil {
 		t.Fatal(err)
 	}
-	if err := runRestart([]string{previous.ID, "--conf"}); err == nil {
+	if err := runRestart([]string{previous.ID}); err == nil {
 		t.Fatal("restart with an invalid executable succeeded")
 	}
 	select {
